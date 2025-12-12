@@ -1,0 +1,182 @@
+metadata:
+  generateName: 0-prod-status-
+  namespace: s2-datacube
+spec:
+  arguments:
+    parameters:
+      - name: time
+        value: "2025"
+      - name: tile
+        value: "T33UWP"
+      - name: block
+        value: "all"
+      - name: path
+        value: "/eodc/path/to/file"
+  entrypoint: indices
+  templates:
+    - name: indices
+      inputs:
+        parameters:
+          - name: time
+            value: '{{workflow.parameters.time}}'
+          - name: tile
+            value: '{{workflow.parameters.tile}}'
+          - name: block
+            value: '{{workflow.parameters.block}}'
+          - name: path
+            value: '{{workflow.parameters.path}}'
+      container:
+        name: main
+        image: ghcr.io/valentinahutter/dask_image:2.0.4
+        imagePullPolicy: Always
+        volumeMounts:
+          - name: nfs-eodc
+            mountPath: /eodc
+        command:
+          - python
+          - -c
+        args:
+          - >
+
+            import zarr
+
+            import math
+
+            import os
+
+            def convert_size(size_bytes):
+
+                if size_bytes == 0:
+
+                    return "0B"
+
+                size_name = ("B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB")
+
+                i = int(math.floor(math.log(size_bytes, 1024)))
+
+                p = math.pow(1024, i)
+
+                s = round(size_bytes / p, 2)
+
+                return "%s %s" % (s, size_name[i])
+
+            time = '{{inputs.parameters.time}}'
+
+            year = "S2-L2A-C1.zarr"
+
+            if time != "2025":
+
+              year = "s2-l2a-c1.zarr"
+
+            tile = '{{inputs.parameters.tile}}'
+
+            ind = '{{inputs.parameters.block}}'
+
+            PATH = '{{inputs.parameters.path}}'
+
+            if tile == "all":
+
+                tiles = [
+                    "T32TNS", "T32TNT", "T32TPS", "T32TPT", "T32TQS", "T32TQT", "T32UQU", 
+                    "T33TUM", "T33TWM", "T33TUN", "T33TVM", "T33TVN", "T33TWN", "T33TXN", 
+                    "T33UUP", "T33UVP", "T33UVQ", "T33UWP", "T33UWQ", "T33UXP", "T33UXQ"
+                    ]          
+
+            else:
+
+              if len(str(tile)) == 6:
+
+                  tiles = [tile]
+
+              elif "," in tile: 
+
+                  tiles = tile.split(",")
+
+            for tile in tiles:
+
+                print(tile)
+
+                if ind in ["scl", "rededge1"]:
+                
+                    path = f'{PATH}/{year}/{tile}/20'
+
+                    INDEX = zarr.open(path)
+
+                    times = INDEX.time
+
+                    print(times[0], times[-1])
+
+                    print(INDEX.scl.shape)
+
+                    file = path+'/scl/0.0.0'
+
+                    if file in os.listdir(path+'/scl'):
+
+                        print(file, convert_size(os.path.getsize(file)))
+
+                        print("SCL:", INDEX.scl[:,3000,3000])
+
+                    else:
+
+                        print("Missing tile for SCL: ", tile)
+
+            for tile in tiles:
+
+                print(tile)
+
+                if ind in ["red", "blue"]:
+                
+                    path = f'{PATH}/{year}/{tile}/10'
+
+                    INDEX = zarr.open(path)
+
+                    times = INDEX.time
+
+                    print(times[0], times[-1])
+
+                    print(INDEX.red.shape)
+
+                    file = path+'/red/0.0.0'
+
+                    if file in os.listdir(path+'/red'):
+
+                        print(file, convert_size(os.path.getsize(file)))
+
+                        print("RED:", INDEX.red[:,6000,6000])
+
+                    else:
+
+                        print("Missing tile for RED: ", tile)
+
+                if ind in ["lai", "all"]:
+
+                    path = f'{PATH}/{year}/{tile}/indices'
+
+                    INDEX = zarr.open(path)
+
+                    times = INDEX.time
+
+                    print(times[0], times[-1])
+
+                    print(INDEX.lai.shape)
+
+                    file = path+'/lai/0.0.0'
+
+                    if file in os.listdir(path+'/lai'):
+
+                        print(file, convert_size(os.path.getsize(file)))
+
+                        print("LAI:", INDEX.lai[:,6000,6000])
+
+                    else:
+
+                        print("Missing tile for LAI: ", tile)
+
+      volumes:
+        - name: nfs-eodc
+          persistentVolumeClaim:
+            claimName: nfs-eodc-pvc
+  ttlStrategy:
+    secondsAfterCompletion: 300
+  podGC:
+    strategy: OnPodCompletion  
